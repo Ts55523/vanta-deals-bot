@@ -2,7 +2,7 @@ name: Vanta deals bot
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # every 5 minutes (GitHub may run it a bit late)
+    - cron: "2-59/5 * * * *"  # every 5 minutes, offset from :00 when GitHub is busiest
   workflow_dispatch:         # lets you run it by hand from the Actions tab
 
 permissions:
