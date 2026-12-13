@@ -5,6 +5,7 @@ and posts each new deal into a Discord channel via webhook.
 """
 import os, re, json, time, html, logging
 import requests
+import hukd
 
 X_BEARER_TOKEN      = os.environ["X_BEARER_TOKEN"]
 DISCORD_WEBHOOK_URL = os.environ["DISCORD_WEBHOOK_URL"]
@@ -135,37 +136,46 @@ def send_to_discord(payload):
         return
 
 
-def main():
-    state = load_state()
+def check_x(state):
     since_id = state.get("since_id")
-
     if since_id is None:
         # First run: don't flood the channel with old deals, just remember the latest.
         posts, _ = fetch_new_posts()
         if posts:
             state["since_id"] = posts[-1]["id"]
             save_state(state)
-            log.info("Started. Latest post id %s - waiting for new deals.", state["since_id"])
-        since_id = state.get("since_id")
+            log.info("X: started at post %s", state["since_id"])
+        return
+    posts, media = fetch_new_posts(since_id)
+    for post in posts:
+        send_to_discord(build_message(post, media))
+        state["since_id"] = post["id"]
+        save_state(state)
+        log.info("X: posted deal %s", post["id"])
 
-        if os.environ.get("RUN_ONCE"):
-            return  # first run on a timer: just record the latest post
 
+def check_all(state):
+    failed = False
+    try:
+        check_x(state)
+    except Exception as e:
+        log.error("X error: %s", e)
+        failed = True
+    try:
+        hukd.run(state, send_to_discord, AMAZON_TAG, EMBED_COLOUR, BOT_NAME, save_state)
+    except Exception as e:
+        log.error("HotUKDeals error: %s", e)
+        failed = True
+    return failed
+
+
+def main():
+    state = load_state()
     while True:
-        try:
-            posts, media = fetch_new_posts(since_id)
-            for post in posts:
-                send_to_discord(build_message(post, media))
-                since_id = post["id"]
-                state["since_id"] = since_id
-                save_state(state)
-                log.info("Posted deal %s", since_id)
-        except Exception as e:
-            log.error("Error: %s", e)
-            if os.environ.get("RUN_ONCE"):
-                raise
+        failed = check_all(state)
         if os.environ.get("RUN_ONCE"):
-            return  # GitHub Actions mode: one check per run
+            # GitHub Actions mode: one check per run
+            raise SystemExit(1 if failed else 0)
         time.sleep(POLL_SECONDS)
 
 
